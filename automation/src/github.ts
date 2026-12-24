@@ -1,0 +1,134 @@
+import { z } from 'zod';
+
+export type PullRequest = { title: string; body: string; fromFork: boolean };
+export type Issue = { number: number; title: string; body: string };
+export type Comment = { author: string; body: string };
+
+export type GitHub = {
+  getPullRequest(number: number): Promise<PullRequest>;
+  getDiff(number: number): Promise<string>;
+  /** Issues that the pull request closes. */
+  listLinkedIssues(number: number): Promise<Issue[]>;
+  listComments(number: number): Promise<Comment[]>;
+  createComment(number: number, body: string): Promise<number>;
+  updateComment(id: number, body: string): Promise<void>;
+};
+
+const PAGE_SIZE = 100;
+const REQUEST_TIMEOUT_MS = 30_000;
+
+const pullRequestSchema = z.object({
+  title: z.string(),
+  body: z.string().nullable(),
+  // Null when the fork has been deleted.
+  head: z.object({ repo: z.object({ full_name: z.string() }).nullable() }),
+});
+
+const commentsSchema = z.array(
+  z.object({
+    // Null when the account has been deleted.
+    user: z.object({ login: z.string() }).nullable(),
+    body: z.string().nullish(),
+  }),
+);
+
+const createdCommentSchema = z.object({ id: z.number() });
+
+const linkedIssuesSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z.object({
+        closingIssuesReferences: z.object({
+          nodes: z.array(z.object({ number: z.number(), title: z.string(), body: z.string() })),
+        }),
+      }),
+    }),
+  }),
+});
+
+const LINKED_ISSUES_QUERY = `
+  query ($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) {
+      pullRequest(number: $number) {
+        closingIssuesReferences(first: 10) {
+          nodes { number title body }
+        }
+      }
+    }
+  }
+`;
+
+type Options = { repository: string; token: string; apiUrl: string; graphqlUrl: string };
+
+export function createGitHub({ repository, token, apiUrl, graphqlUrl }: Options): GitHub {
+  const repositoryUrl = `${apiUrl}/repos/${repository}`;
+
+  async function request(
+    url: string,
+    { method = 'GET', body, accept = 'application/vnd.github+json' }: RequestOptions = {},
+  ): Promise<Response> {
+    const response = await fetch(url, {
+      method,
+      headers: { accept, authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`${method} ${url}: ${response.status} ${await response.text()}`);
+    }
+    return response;
+  }
+
+  return {
+    async getPullRequest(number) {
+      const response = await request(`${repositoryUrl}/pulls/${number}`);
+      const { title, body, head } = pullRequestSchema.parse(await response.json());
+      return { title, body: body ?? '', fromFork: head.repo?.full_name !== repository };
+    },
+
+    async getDiff(number) {
+      const response = await request(`${repositoryUrl}/pulls/${number}`, {
+        accept: 'application/vnd.github.diff',
+      });
+      return response.text();
+    },
+
+    async listLinkedIssues(number) {
+      const [owner, name] = repository.split('/');
+      const response = await request(graphqlUrl, {
+        method: 'POST',
+        body: { query: LINKED_ISSUES_QUERY, variables: { owner, name, number } },
+      });
+      const { data } = linkedIssuesSchema.parse(await response.json());
+      return data.repository.pullRequest.closingIssuesReferences.nodes;
+    },
+
+    async listComments(number) {
+      const comments: Comment[] = [];
+      for (let page = 1; ; page += 1) {
+        const response = await request(
+          `${repositoryUrl}/issues/${number}/comments?per_page=${PAGE_SIZE}&page=${page}`,
+        );
+        const items = commentsSchema.parse(await response.json());
+        comments.push(
+          ...items.map(({ user, body }) => ({ author: user?.login ?? '', body: body ?? '' })),
+        );
+        if (items.length < PAGE_SIZE) return comments;
+      }
+    },
+
+    async createComment(number, body) {
+      const response = await request(`${repositoryUrl}/issues/${number}/comments`, {
+        method: 'POST',
+        body: { body },
+      });
+      return createdCommentSchema.parse(await response.json()).id;
+    },
+
+    async updateComment(id, body) {
+      await request(`${repositoryUrl}/issues/comments/${id}`, { method: 'PATCH', body: { body } });
+    },
+  };
+}
+
+type RequestOptions = { method?: string; body?: unknown; accept?: string };

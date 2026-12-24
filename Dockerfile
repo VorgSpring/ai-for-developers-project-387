@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
+COPY automation/package.json automation/
 
 FROM manifests AS build
 RUN npm ci
