@@ -1,6 +1,6 @@
 import type { IssueTracker, TrackedIssue } from './github.ts';
 import { InvalidAnswerError, type AskModel } from './model.ts';
-import { findProblems } from './problems.ts';
+import { findProblems, type Area } from './problems.ts';
 import { findVulnerabilities } from './vulnerabilities.ts';
 
 const MAX_NEW_ISSUES = 3;
@@ -55,19 +55,19 @@ export async function audit({
   ]);
 
   let failed = false;
-  function reportFailure(error: unknown) {
+  function recordFailure(error: unknown) {
     console.error(error);
     failed = true;
   }
-  if (vulnerabilities.status === 'rejected') reportFailure(vulnerabilities.reason);
-  if (problems.status === 'rejected') reportFailure(problems.reason);
+  if (vulnerabilities.status === 'rejected') recordFailure(vulnerabilities.reason);
+  if (problems.status === 'rejected') recordFailure(problems.reason);
 
   let issues: TrackedIssue[] | undefined;
   try {
     issues = await github.listIssuesBy(BOT);
   } catch (error) {
     // Without the list any new issue could be a duplicate.
-    reportFailure(error);
+    recordFailure(error);
   }
 
   const link = (number: number) => `[#${number}](${repositoryUrl}/issues/${number})`;
@@ -94,7 +94,7 @@ export async function audit({
       const previous = latest ? `, предыдущий ${link(latest.number)}` : '';
       return `новый issue ${link(number)}${previous}`;
     } catch (error) {
-      reportFailure(error);
+      recordFailure(error);
       return 'не удалось создать issue';
     }
   }
@@ -112,7 +112,7 @@ export async function audit({
     return `### ${title}\n\n${counted} найдено: ${items.length}\n\n${items.join('\n')}`;
   }
 
-  const inArea = (area: 'code' | 'docs'): PromiseSettledResult<Finding[]> =>
+  const inArea = (area: Area): PromiseSettledResult<Finding[]> =>
     problems.status === 'fulfilled' ? { ...problems, value: problems.value[area] } : problems;
   const modelFailure =
     problems.status === 'rejected' ? describeModelFailure(problems.reason, signal) : '';
@@ -131,12 +131,13 @@ export async function audit({
   ];
   if (problems.status === 'fulfilled' && problems.value.discarded > 0) {
     report.push(
-      `Отброшено находок модели: ${problems.value.discarded}. У них неизвестный тип, несуществующий файл или нет описания, подробности в журнале запуска.`,
+      `Отброшено находок модели: ${problems.value.discarded}. Они сверх лимита, не соответствуют схеме или указывают на несуществующий файл, подробности в журнале запуска.`,
     );
   }
   await writeReport(report.join('\n\n'));
   return failed ? 'failed' : 'finished';
 }
+
 /** Identifies the finding of an issue. Trusted only in issues created by the bot. */
 const findingMarker = (id: string) => `<!-- agent-audit finding=${id} -->`;
 

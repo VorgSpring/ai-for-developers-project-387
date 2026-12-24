@@ -56,10 +56,13 @@ const PROBLEM_TYPES = {
   },
 } as const;
 
+export type Area = 'code' | 'docs';
 type ProblemType = keyof typeof PROBLEM_TYPES;
 
-// The limits keep a finding within the maximum length of a GitHub issue.
-const answerSchema = z.object({ findings: z.array(z.unknown()).max(20) });
+// This and the limits below keep a finding within the maximum length of a GitHub issue.
+const MAX_FINDINGS = 20;
+
+const answerSchema = z.object({ findings: z.array(z.unknown()) });
 
 const problemSchema = z.object({
   type: z.enum(Object.keys(PROBLEM_TYPES) as ProblemType[]),
@@ -81,7 +84,7 @@ type Options = {
 export type Problems = {
   code: Finding[];
   docs: Finding[];
-  /** How many findings have an unknown type, a missing file or no text. */
+  /** How many findings are over the limit, do not match the schema or name a missing file. */
   discarded: number;
 };
 
@@ -91,9 +94,9 @@ export async function findProblems({ askModel, signal, files }: Options): Promis
   const problems = new Map<string, Problem[]>();
   let discarded = 0;
 
-  for (const finding of findings) {
+  for (const [index, finding] of findings.entries()) {
     const { data } = problemSchema.safeParse(finding);
-    if (!data || !known.has(data.file)) {
+    if (index >= MAX_FINDINGS || !data || !known.has(data.file)) {
       console.error('Discarded finding:', JSON.stringify(finding));
       discarded += 1;
       continue;
@@ -102,7 +105,7 @@ export async function findProblems({ askModel, signal, files }: Options): Promis
     problems.set(id, [...(problems.get(id) ?? []), data]);
   }
 
-  const inArea = (area: 'code' | 'docs') =>
+  const inArea = (area: Area) =>
     [...problems]
       .filter(([, [problem]]) => PROBLEM_TYPES[problem!.type].area === area)
       .map(([id, group]) => toFinding(id, group));

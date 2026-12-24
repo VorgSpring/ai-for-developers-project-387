@@ -355,6 +355,15 @@ describe('audit', () => {
     expect(report).toContain('Отброшено находок модели: 1');
   });
 
+  it('keeps the first 20 findings when the model returns more', async () => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(...Array.from({ length: 20 }, () => bug), outdatedDoc);
+    expect(await run()).toBe('finished');
+    expect(issues.size).toBe(1);
+    expect(getIssue(1).title).toContain(bug.title);
+    expect(report).toContain('Отброшено находок модели: 1');
+  });
+
   it('shares the limit of three issues between all kinds of findings', async () => {
     const [name, vulnerability] = Object.entries(npmReport.vulnerabilities)[3]!;
     getNpmReport.mockResolvedValue({ vulnerabilities: { [name]: vulnerability } });
