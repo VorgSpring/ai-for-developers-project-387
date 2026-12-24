@@ -32,7 +32,7 @@ If you need more information:
 { "questions": ["One specific question, with the options if there are any"] }
 ```
 
-At most 10 questions, the most important first.
+At most 10 questions of at most 700 characters each, the most important first.
 
 If you know enough:
 

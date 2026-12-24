@@ -101,7 +101,7 @@ beforeEach(() => {
     },
     listComments: async () => [...comments],
     createComment: async (number, body) => {
-      expect(number).toBe(SOURCE);
+      expect(issues.has(number)).toBe(true);
       return comments.push({ author: BOT, body });
     },
   };
@@ -131,7 +131,8 @@ describe('spec', () => {
 
     const ready = { parent: 6, labels: ['ready-for-agent'] };
     expect(getIssue(7)).toMatchObject({ ...ready, title: 'Хранить напоминания', blockedBy: [] });
-    expect(getIssue(8)).toMatchObject({ ...ready, body: 'Критерии показа', blockedBy: [7] });
+    expect(getIssue(8)).toMatchObject({ ...ready, blockedBy: [7] });
+    expect(getIssue(8).body).toContain('Критерии показа');
     expect(getIssue(9)).toMatchObject({ ...ready, blockedBy: [7, 8] });
 
     expect(comments).toHaveLength(2);
@@ -183,6 +184,28 @@ describe('spec', () => {
     addIssue(20, { body: body.replace('source=5', 'source=50') });
     addIssue(21, { body, author: 'stranger' });
     expect(await run(command('/spec'))).toBe('created');
+  });
+
+  it('does not let a ticket pass for the spec of another issue', async () => {
+    const [ticket] = answer.tickets;
+    const body = '<!-- agent-spec source=30 -->\nКритерии';
+    askModel.mockResolvedValueOnce(JSON.stringify({ ...answer, tickets: [{ ...ticket, body }] }));
+    await run(command('/spec'));
+
+    addIssue(30, { author: 'stranger' });
+    expect(await run({ ...command('/spec'), issue: { number: 30 } })).toBe('created');
+  });
+
+  it('reports the spec even if needs-info was removed while the model was working', async () => {
+    getIssue(SOURCE).labels = ['needs-info'];
+    askModel.mockImplementation(async () => {
+      getIssue(SOURCE).labels = [];
+      return JSON.stringify(answer);
+    });
+    github.getIssue = async (number) => structuredClone({ number, ...getIssue(number) });
+    expect(await run(command('/spec'))).toBe('created');
+    expect(comments).toHaveLength(1);
+    expect(comments[0]?.body).toContain('Спецификация: #6');
   });
 
   it('creates a new spec when the old one was closed as not planned', async () => {

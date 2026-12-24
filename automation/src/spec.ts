@@ -81,14 +81,17 @@ export async function spec({
     const answer = parseAnswer(answerSchema, await askModel(prompt, signal));
 
     if ('questions' in answer) {
-      await github.createComment(number, formatQuestions(answer.questions));
       await github.addLabel(number, NEEDS_INFO);
+      await github.createComment(number, formatQuestions(answer.questions));
       return 'asked';
     }
 
     const [specIssue, ...tickets] = await publish(github, number, answer);
-    if (issue.labels.includes(NEEDS_INFO)) await github.removeLabel(number, NEEDS_INFO);
     await github.createComment(number, formatResult(specIssue, tickets));
+    if (issue.labels.includes(NEEDS_INFO)) {
+      // The spec is already published, and the label may have been removed by hand meanwhile.
+      await github.removeLabel(number, NEEDS_INFO).catch(console.error);
+    }
     return 'created';
   } catch (error) {
     console.error(error);
@@ -125,7 +128,11 @@ async function publish(
   const created: CreatedIssue[] = [];
   try {
     for (const { title, body, blockedBy } of tickets) {
-      const ticket = await github.createIssue(title, body);
+      // The first line is ours, so that the model cannot start a ticket with the marker of a spec.
+      const ticket = await github.createIssue(
+        title,
+        `Спецификация: #${specIssue.number}\n\n${body}`,
+      );
       created.push(ticket);
       await github.addSubIssue(specIssue.number, ticket.id);
       for (const position of new Set(blockedBy)) {
