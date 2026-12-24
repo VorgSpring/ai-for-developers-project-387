@@ -9,7 +9,8 @@
   "workspaces": [
     "shared",
     "backend",
-    "frontend"
+    "frontend",
+    "automation"
   ],
   "scripts": {
     "dev": "npm run build:shared && concurrently -k -n shared,backend,frontend -c yellow,green,cyan \"npm run dev -w shared\" \"npm run dev -w backend\" \"npm run dev -w frontend\"",
@@ -18,7 +19,7 @@
     "db:generate": "npm run db:generate -w backend --",
     "db:migrate": "npm run db:migrate -w backend",
     "contract:generate": "npm run generate -w shared",
-    "build": "npm run build --workspaces",
+    "build": "npm run build --workspaces --if-present",
     "build:shared": "npm run build -w shared",
     "lint": "eslint .",
     "format": "prettier --write .",

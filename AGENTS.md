@@ -16,7 +16,7 @@ Run everything from the root (npm workspaces, single lockfile).
 
 - First run: copy `.env.example` to `.env`, then `npm run db:up`, `npm run db:migrate`, `npm run dev`. With `DATABASE_URL` set, dev does not apply migrations; the production server applies them on startup.
 - Full check (needs `npm run db:up`): `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm test`, `npm run build`. `npm run format` fixes formatting.
-- One test file or test: `npm test -w backend -- test/app.test.ts -t "returns 503"` (same for `-w frontend`, which needs no database).
+- One test file or test: `npm test -w backend -- test/app.test.ts -t "returns 503"` (same for `-w frontend` and `-w automation`, which need no database).
 - One E2E test: `npm run test:e2e -- --grep "404"`. Needs `npx playwright install chromium` once.
 
 ## Architecture
@@ -27,7 +27,10 @@ Run everything from the root (npm workspaces, single lockfile).
 - Owner routes must go through `requireOwner`, returned by the `createOwnerAuth` call in `backend/src/app.ts`, which answers `401` without a valid session.
 - Slots are computed in `backend/src/slots.ts`, which also holds the schedule. The frontend gets the owner time zone and slot duration from `GET /api/slots` and `GET /api/bookings`: don't hard-code them there. The one exception is the label in `OwnerTimeLabel.tsx`, whose text the spec fixes: update it if the time zone changes.
 - In production one container serves both the API and `frontend/dist`. In dev, Vite proxies `/api` to the backend, so there is no CORS setup.
-- Node runs backend sources and `e2e/run.ts` directly through type stripping: relative imports there need the `.ts` extension (`shared/src` uses `.js`), and enums, namespaces and parameter properties are not allowed.
+- Node runs backend and automation sources and `e2e/run.ts` directly through type stripping: relative imports there need the `.ts` extension (`shared/src` uses `.js`), and enums, namespaces and parameter properties are not allowed.
+- `automation/` holds the logic of the GitHub agents (ADR 0003): it is not part of the app or the production image. Workflows only start the scripts and set permissions. Each agent has an entry function that takes GitHub and the model as arguments (`review` in `automation/src/review.ts`), and tests replace both. Agent instructions are in `automation/prompts/`.
+- The model gets no GitHub token and can only read files. Its answer is checked against a Zod schema, and the script writes to GitHub. Keep `OPENCODE_DISABLE_PROJECT_CONFIG` in `automation/src/model.ts`: without it OpenCode runs plugins from the pull request under review.
+- The review (`.github/workflows/review.yml`) runs when a pull request is opened and on `/review` from the repository owner, at most three times per pull request. It is advisory: don't add it to the required checks. Runs are counted by a hidden marker in the comments, which is repeated in the workflow.
 - When adding a workspace, also add its `package.json` to the `manifests` stage in `Dockerfile`, and its output to the `runtime` stage if needed there.
 
 ## Database
