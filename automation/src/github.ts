@@ -29,13 +29,25 @@ export type GitHub = {
   updateComment(id: number, body: string): Promise<void>;
 };
 
+export type TrackedIssue = {
+  number: number;
+  body: string;
+  isOpen: boolean;
+  isNotPlanned: boolean;
+  labels: string[];
+};
+
 /** What an agent needs to turn an issue into other issues. */
 export type IssueTracker = Pick<GitHub, 'listComments' | 'createComment'> & {
   getIssue(number: number): Promise<Issue & { isOpen: boolean; labels: string[] }>;
   /** Open and closed issues created by the account. */
-  listIssuesBy(author: string): Promise<{ number: number; body: string; isNotPlanned: boolean }[]>;
+  listIssuesBy(author: string): Promise<TrackedIssue[]>;
   /** GitHub links issues by `id`, which is not the number. */
-  createIssue(title: string, body: string): Promise<{ id: number; number: number }>;
+  createIssue(
+    title: string,
+    body: string,
+    labels?: string[],
+  ): Promise<{ id: number; number: number }>;
   addSubIssue(parent: number, childId: number): Promise<void>;
   addBlocker(number: number, blockerId: number): Promise<void>;
   addLabel(number: number, label: string): Promise<void>;
@@ -249,27 +261,29 @@ export function createGitHub({
     },
 
     async listIssuesBy(author) {
-      const issues: Awaited<ReturnType<IssueTracker['listIssuesBy']>> = [];
+      const issues: TrackedIssue[] = [];
       for (let page = 1; ; page += 1) {
         const response = await request(
           `${repositoryUrl}/issues?creator=${encodeURIComponent(author)}&state=all&per_page=${PAGE_SIZE}&page=${page}`,
         );
         const items = z.array(restIssueSchema).parse(await response.json());
         issues.push(
-          ...items.map(({ number, body, state_reason }) => ({
+          ...items.map(({ number, body, state, state_reason, labels }) => ({
             number,
             body: body ?? '',
+            isOpen: state === 'open',
             isNotPlanned: state_reason === 'not_planned',
+            labels: labels.map(({ name }) => name),
           })),
         );
         if (items.length < PAGE_SIZE) return issues;
       }
     },
 
-    async createIssue(title, body) {
+    async createIssue(title, body, labels = []) {
       const response = await request(`${repositoryUrl}/issues`, {
         method: 'POST',
-        body: { title, body },
+        body: { title, body, labels },
       });
       return createdIssueSchema.parse(await response.json());
     },

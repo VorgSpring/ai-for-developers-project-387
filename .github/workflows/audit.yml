@@ -1,0 +1,33 @@
+name: audit
+
+on:
+  schedule:
+    # Mondays, 9:17 in Moscow. GitHub delays runs scheduled for the start of an hour.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# Two runs at once could create the same issue twice.
+concurrency:
+  group: audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --workspace automation
+      - run: node automation/src/run-audit.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
