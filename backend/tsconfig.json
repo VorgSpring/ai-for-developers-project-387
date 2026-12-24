@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "ESNext.Temporal"],
+    "noEmit": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

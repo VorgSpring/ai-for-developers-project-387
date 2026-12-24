@@ -1,0 +1,55 @@
+.monthLabel {
+  justify-content: flex-start;
+  padding-inline: 0;
+  font-weight: 400;
+  text-transform: none;
+}
+
+.monthControl {
+  border: 1px solid var(--mantine-color-default-border);
+
+  & + & {
+    margin-inline-start: var(--mantine-spacing-xs);
+  }
+}
+
+.weekday {
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.day {
+  width: 100%;
+  height: 56px;
+  border: 1px solid var(--mantine-color-default-border);
+
+  &[data-outside] {
+    opacity: 1;
+    color: var(--mantine-color-dimmed);
+  }
+
+  &[data-disabled] {
+    opacity: 1;
+    background-color: var(--mantine-color-gray-1);
+    color: var(--mantine-color-dimmed);
+  }
+
+  &[data-selected] {
+    border-color: var(--mantine-primary-color-filled);
+    background-color: var(--mantine-primary-color-light);
+    color: var(--mantine-color-text);
+  }
+}
+
+.dayContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.4;
+}
+
+.freeCount {
+  font-size: 11px;
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+}

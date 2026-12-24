@@ -1,0 +1,7 @@
+.card {
+  overflow-wrap: anywhere;
+}
+
+.comment {
+  white-space: pre-wrap;
+}

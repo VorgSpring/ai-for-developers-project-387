@@ -1,0 +1,6 @@
+.background {
+  min-height: calc(100dvh - var(--header-height));
+  background-image:
+    radial-gradient(circle at 15% 20%, var(--mantine-color-blue-1), transparent 45%),
+    radial-gradient(circle at 80% 0%, var(--mantine-color-orange-1), transparent 40%);
+}

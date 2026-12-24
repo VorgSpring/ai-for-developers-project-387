@@ -1,0 +1,383 @@
+openapi: 3.1.0
+info:
+  title: Call calendar API
+  version: 0.0.0
+tags: []
+paths:
+  /bookings:
+    post:
+      operationId: createBooking
+      description: Books a slot. Fails with 400 when `startsAt` is not a slot of the booking window.
+      parameters: []
+      responses:
+        '201':
+          description: The request has succeeded and a new resource has been created as a result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingConfirmation'
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The request conflicts with the current state of the server.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+    get:
+      operationId: listUpcomingBookings
+      description: Lists upcoming bookings for the signed-in owner.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpcomingBookingList'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /bookings/{id}/cancel:
+    post:
+      operationId: cancelBooking
+      description: Cancels an upcoming booking for the signed-in owner, which makes its slot free again.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: The server cannot find the requested resource.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /health:
+    get:
+      operationId: getHealth
+      description: Reports whether the service and its database work.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOk'
+        '503':
+          description: Service unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthError'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /session:
+    get:
+      operationId: getSession
+      description: Reports whether the owner is signed in.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: signIn
+      description: Signs the owner in and sets the session cookie.
+      parameters: []
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        '400':
+          description: The server could not understand the request due to invalid syntax.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Access is unauthorized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignInRequest'
+    delete:
+      operationId: signOut
+      description: Signs the owner out. Succeeds even when nobody is signed in.
+      parameters: []
+      responses:
+        '204':
+          description: 'There is no content to send for this request, but the headers may be useful. '
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /slots:
+    get:
+      operationId: listSlots
+      description: Lists free and taken slots of the booking window, without any guest data.
+      parameters: []
+      responses:
+        '200':
+          description: The request has succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotList'
+        default:
+          description: An unexpected error response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+components:
+  schemas:
+    ApiError:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+      description: The format of every API error. It never contains internal details.
+    BookingConfirmation:
+      type: object
+      required:
+        - id
+        - startsAt
+      properties:
+        id:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+    CreateBookingRequest:
+      type: object
+      required:
+        - startsAt
+        - guestName
+        - guestEmail
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        guestName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: ^[^\x00]*[^\s\x00][^\x00]*$
+        guestEmail:
+          type: string
+          format: email
+        comment:
+          type: string
+          maxLength: 500
+          pattern: ^[^\x00]*$
+    HealthError:
+      type: object
+      required:
+        - status
+        - database
+      properties:
+        status:
+          type: string
+          enum:
+            - error
+        database:
+          type: string
+          enum:
+            - down
+    HealthOk:
+      type: object
+      required:
+        - status
+        - database
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        database:
+          type: string
+          enum:
+            - up
+    HealthResponse:
+      type: object
+      oneOf:
+        - $ref: '#/components/schemas/HealthOk'
+        - $ref: '#/components/schemas/HealthError'
+      discriminator:
+        propertyName: status
+        mapping:
+          ok: '#/components/schemas/HealthOk'
+          error: '#/components/schemas/HealthError'
+    Session:
+      type: object
+      required:
+        - signedIn
+      properties:
+        signedIn:
+          type: boolean
+          description: Whether the request comes from the signed-in owner.
+    SignInRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          minLength: 1
+    Slot:
+      type: object
+      required:
+        - startsAt
+        - status
+      properties:
+        startsAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/SlotStatus'
+    SlotList:
+      type: object
+      required:
+        - ownerTimeZone
+        - slotDurationMinutes
+        - slots
+      properties:
+        ownerTimeZone:
+          type: string
+          description: IANA name of the time zone in which dates and times are shown to everyone.
+        slotDurationMinutes:
+          type: integer
+          format: int32
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+      description: Every slot of the booking window in chronological order.
+    SlotStatus:
+      type: string
+      enum:
+        - free
+        - taken
+    UpcomingBooking:
+      type: object
+      required:
+        - id
+        - startsAt
+        - guestName
+        - guestEmail
+        - createdAt
+      properties:
+        id:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        guestName:
+          type: string
+        guestEmail:
+          type: string
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    UpcomingBookingList:
+      type: object
+      required:
+        - ownerTimeZone
+        - slotDurationMinutes
+        - bookings
+      properties:
+        ownerTimeZone:
+          type: string
+          description: IANA name of the time zone in which dates and times are shown.
+        slotDurationMinutes:
+          type: integer
+          format: int32
+        bookings:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpcomingBooking'
+      description: Bookings that are not cancelled and whose slot has not started yet, the nearest first.
+servers:
+  - url: /api
+    description: Same origin as the frontend
+    variables: {}
