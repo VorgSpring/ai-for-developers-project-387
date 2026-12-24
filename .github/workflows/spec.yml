@@ -1,0 +1,48 @@
+name: spec
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  spec:
+    # The script checks the command again. This condition keeps other comments out of the queue below,
+    # where a new run replaces the waiting one.
+    if: >-
+      !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.repository_owner &&
+      startsWith(github.event.comment.body, '/spec')
+    # Shared with implement.yml.
+    concurrency:
+      group: agent-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # The script stops the model after 15 minutes and reports it.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --workspace automation
+      - run: npm install --global opencode-ai@1.19.6
+      - id: spec
+        run: node automation/src/run-spec.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      - name: Report a failure that the script did not report
+        # Reaching the time limit of the job cancels it.
+        if: (failure() || cancelled()) && steps.spec.outputs.result == ''
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --silent -f body="Спецификация не удалась: произошла ошибка, подробности в журнале запуска. [Запуск]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}

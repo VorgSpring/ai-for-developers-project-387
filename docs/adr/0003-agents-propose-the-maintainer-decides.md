@@ -2,7 +2,7 @@
 
 Agents in GitHub Actions write specs, implement tickets, review pull requests and audit the repository, but only the maintainer starts work on an issue and only the maintainer merges. We enforce this with permissions and branch protection rather than prompts, because the repository is public and a model can be talked out of an instruction by the text it reads.
 
-Only the implementing agent can push code. It runs `opencode github run` (ADR 0004), whose app token lets its pull requests trigger CI and the review. The review and the audit run `opencode run` in our own workflows with a `GITHUB_TOKEN` that cannot write repository contents.
+Only the implementing agent can push code. It runs `opencode github run` (ADR 0004), whose app token lets its pull requests trigger CI and the review. The spec, the review and the audit run `opencode run` in our own workflows with a `GITHUB_TOKEN` that cannot write repository contents.
 
 ## Considered Options
 
