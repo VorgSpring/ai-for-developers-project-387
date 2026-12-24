@@ -12,6 +12,9 @@
     "frontend",
     "automation"
   ],
+  "overrides": {
+    "js-yaml": "4.3.2"
+  },
   "scripts": {
     "dev": "npm run build:shared && concurrently -k -n shared,backend,frontend -c yellow,green,cyan \"npm run dev -w shared\" \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "db:up": "docker compose up -d --wait db",
