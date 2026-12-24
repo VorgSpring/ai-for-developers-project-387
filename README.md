@@ -10,7 +10,7 @@
 Гости бронируют звонки с одним владельцем календаря, без регистрации и переписки о свободном времени.
 
 - **Гость** на странице `/book` выбирает день и свободный слот, оставляет имя, email и, если нужно, комментарий и получает подтверждение брони. Записаться можно на 14 дней вперёд, начиная с завтрашнего.
-- **Владелец** на странице `/events` входит по паролю, видит предстоящие события и может отменить любое. После отмены слот снова свободен.
+- **Владелец** на странице `/events` входит по паролю, видит предстоящие события и их число и может отменить любое. После отмены слот снова свободен.
 
 Звонок длится 30 минут, все даты и время показаны по московскому времени. Писем приложение не отправляет: владелец сам связывается с гостем по email.
 
@@ -140,6 +140,15 @@ docker run --rm -p 3000:3000 -e OWNER_PASSWORD=owner call-calendar
 1. Установите на репозиторий приложение [OpenCode](https://github.com/apps/opencode-agent): от его имени агент отправляет код и открывает pull request'ы.
 2. Добавьте ключ OpenCode в секрет репозитория: `gh secret set OPENCODE_API_KEY`.
 3. Запретите изменять `main` в обход pull request и сделайте проверки `check` и `e2e` обязательными.
+
+### Живой пример
+
+Счётчик предстоящих событий на `/events` прошёл всю цепочку:
+
+1. [Обращение #18](https://github.com/VorgSpring/ai-for-developers-project-387/issues/18) с командой `/spec`.
+2. [Спецификация #19](https://github.com/VorgSpring/ai-for-developers-project-387/issues/19) и [задача #20](https://github.com/VorgSpring/ai-for-developers-project-387/issues/20) с командой `/implement`.
+3. [Pull request #21](https://github.com/VorgSpring/ai-for-developers-project-387/pull/21) с кодом, тестами и ревью агента.
+4. [Отчёт аудита](https://github.com/VorgSpring/ai-for-developers-project-387/actions/runs/51617233229) и [повторный запуск](https://github.com/VorgSpring/ai-for-developers-project-387/actions/runs/51618804470).
 
 ### Лимиты
 
