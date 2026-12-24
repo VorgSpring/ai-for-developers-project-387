@@ -219,6 +219,7 @@ describe('audit', () => {
     expect(report).toContain('Аудит не удался');
     expect(report).not.toContain('Уязвимостей не найдено');
     expect(report).not.toContain('secret details');
+    expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain('secret details');
   });
 
   it('creates nothing but reports the findings when it cannot check for duplicates', async () => {

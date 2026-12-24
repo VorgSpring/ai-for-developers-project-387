@@ -70,7 +70,7 @@ export async function audit({
 }: Options): Promise<AuditResult> {
   let findings: Finding[];
   try {
-    findings = getFindings(npmReportSchema.parse(await getNpmReport()));
+    findings = getFindings(parseNpmReport(await getNpmReport()));
   } catch (error) {
     console.error(error);
     await writeReport('## Аудит\n\nАудит не удался: подробности в журнале запуска.');
@@ -125,6 +125,16 @@ export async function audit({
 /** Identifies the finding of an issue. Trusted only in issues created by the bot. */
 const findingMarker = (id: string) => `<!-- agent-audit finding=${id} -->`;
 
+function parseNpmReport(output: unknown): NpmReport {
+  const result = npmReportSchema.safeParse(output);
+  if (!result.success) {
+    // When npm fails, it describes the reason in the same JSON.
+    const text = JSON.stringify(output).slice(0, 2000);
+    throw new Error(`Unexpected npm audit output: ${z.prettifyError(result.error)}\n${text}`);
+  }
+  return result.data;
+}
+
 function findIssues(issues: TrackedIssue[], id: string) {
   const known = issues.filter(({ body }) => body.startsWith(findingMarker(id)));
   return {
@@ -159,7 +169,7 @@ function formatIssue(finding: Finding, runUrl: string, previous: number | undefi
     ...(previous ? [`Раньше эта находка была в #${previous}.`] : []),
     `**Серьёзность:** ${SEVERITY_LABELS[finding.severity]}`,
     formatPackages(finding),
-    `Если исправлять не нужно, закройте issue с меткой \`wontfix\`, и аудит больше не заведёт его. [Запуск](${runUrl})`,
+    `Если исправлять не нужно, закройте issue с меткой \`${WONTFIX}\`, и аудит больше не заведёт его. [Запуск](${runUrl})`,
   ].join('\n\n');
 }
 
