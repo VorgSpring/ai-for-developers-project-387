@@ -67,7 +67,7 @@ function refuseIssue({ isOpen, openBlockers, openPullRequests }: IssueStatus): s
   }
   if (openPullRequests.length > 0) {
     const list = openPullRequests.map((number) => `#${number}`).join(', ');
-    return `У задачи уже есть открытый pull request: ${list}. Попросите исправления в нём командой \`${COMMAND}\`.`;
+    return `У задачи уже есть открытый pull request: ${list}. Продолжите в нём или закройте его, чтобы начать заново.`;
   }
 }
 

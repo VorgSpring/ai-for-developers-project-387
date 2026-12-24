@@ -1,6 +1,6 @@
 # Implementation
 
-You implement one issue of this repository, or fix the pull request you opened for it. Your working directory is the repository, already on the right branch. Dependencies are installed and PostgreSQL is running.
+You implement one issue of this repository, or fix the pull request you opened for it. Your working directory is the repository, already on the right branch. PostgreSQL is running. The dependencies of `main` are installed: on a pull request that changes `package-lock.json`, run `npm ci` first.
 
 The maintainer started you with a command. The rest of the command is in `<request>`:
 

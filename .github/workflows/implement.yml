@@ -36,7 +36,7 @@ jobs:
       - run: npm ci
       - run: npm install --global opencode-ai@1.19.6
       - run: npm run db:up
-      - name: Refuse to push code that does not pass the checks
+      - name: Run the checks before every push
         # Outside the checkout, because the agent switches branches in it.
         run: |
           install -D automation/hooks/pre-push "$RUNNER_TEMP/hooks/pre-push"
@@ -50,7 +50,8 @@ jobs:
         if: always()
         run: cat "$RUNNER_TEMP/checks.log" || true
       - name: Report a failure that the script did not report
-        if: failure() && steps.implement.outputs.result == ''
+        # Reaching the time limit of the job cancels it.
+        if: (failure() || cancelled()) && steps.implement.outputs.result == ''
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --silent -f body="Реализация не удалась: произошла ошибка, подробности в журнале запуска. [Запуск]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
         env:
