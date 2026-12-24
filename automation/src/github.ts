@@ -29,6 +29,20 @@ export type GitHub = {
   updateComment(id: number, body: string): Promise<void>;
 };
 
+/** What an agent needs to turn an issue into other issues. */
+export type IssueTracker = Pick<GitHub, 'listComments' | 'createComment'> & {
+  getIssue(number: number): Promise<Issue & { isOpen: boolean; labels: string[] }>;
+  /** Open and closed issues created by the account. */
+  listIssuesBy(author: string): Promise<{ number: number; body: string; isNotPlanned: boolean }[]>;
+  /** GitHub links issues by `id`, which is not the number. */
+  createIssue(title: string, body: string): Promise<{ id: number; number: number }>;
+  addSubIssue(parent: number, childId: number): Promise<void>;
+  addBlocker(number: number, blockerId: number): Promise<void>;
+  addLabel(number: number, label: string): Promise<void>;
+  removeLabel(number: number, label: string): Promise<void>;
+  closeAsNotPlanned(number: number): Promise<void>;
+};
+
 const PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -51,6 +65,17 @@ const commentsSchema = z.array(
 );
 
 const createdCommentSchema = z.object({ id: z.number() });
+
+const createdIssueSchema = z.object({ id: z.number(), number: z.number() });
+
+const restIssueSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  body: z.string().nullish(),
+  state: z.enum(['open', 'closed']),
+  state_reason: z.string().nullish(),
+  labels: z.array(z.object({ name: z.string() })),
+});
 
 const issueSchema = z.object({ number: z.number(), title: z.string(), body: z.string() });
 
@@ -114,7 +139,12 @@ const LINKED_ISSUES_QUERY = `
 
 type Options = { repository: string; token: string; apiUrl: string; graphqlUrl: string };
 
-export function createGitHub({ repository, token, apiUrl, graphqlUrl }: Options): GitHub {
+export function createGitHub({
+  repository,
+  token,
+  apiUrl,
+  graphqlUrl,
+}: Options): GitHub & IssueTracker {
   const repositoryUrl = `${apiUrl}/repos/${repository}`;
 
   async function request(
@@ -204,6 +234,78 @@ export function createGitHub({ repository, token, apiUrl, graphqlUrl }: Options)
 
     async updateComment(id, body) {
       await request(`${repositoryUrl}/issues/comments/${id}`, { method: 'PATCH', body: { body } });
+    },
+
+    async getIssue(number) {
+      const response = await request(`${repositoryUrl}/issues/${number}`);
+      const { title, body, state, labels } = restIssueSchema.parse(await response.json());
+      return {
+        number,
+        title,
+        body: body ?? '',
+        isOpen: state === 'open',
+        labels: labels.map(({ name }) => name),
+      };
+    },
+
+    async listIssuesBy(author) {
+      const issues: Awaited<ReturnType<IssueTracker['listIssuesBy']>> = [];
+      for (let page = 1; ; page += 1) {
+        const response = await request(
+          `${repositoryUrl}/issues?creator=${encodeURIComponent(author)}&state=all&per_page=${PAGE_SIZE}&page=${page}`,
+        );
+        const items = z.array(restIssueSchema).parse(await response.json());
+        issues.push(
+          ...items.map(({ number, body, state_reason }) => ({
+            number,
+            body: body ?? '',
+            isNotPlanned: state_reason === 'not_planned',
+          })),
+        );
+        if (items.length < PAGE_SIZE) return issues;
+      }
+    },
+
+    async createIssue(title, body) {
+      const response = await request(`${repositoryUrl}/issues`, {
+        method: 'POST',
+        body: { title, body },
+      });
+      return createdIssueSchema.parse(await response.json());
+    },
+
+    async addSubIssue(parent, childId) {
+      await request(`${repositoryUrl}/issues/${parent}/sub_issues`, {
+        method: 'POST',
+        body: { sub_issue_id: childId },
+      });
+    },
+
+    async addBlocker(number, blockerId) {
+      await request(`${repositoryUrl}/issues/${number}/dependencies/blocked_by`, {
+        method: 'POST',
+        body: { issue_id: blockerId },
+      });
+    },
+
+    async addLabel(number, label) {
+      await request(`${repositoryUrl}/issues/${number}/labels`, {
+        method: 'POST',
+        body: { labels: [label] },
+      });
+    },
+
+    async removeLabel(number, label) {
+      await request(`${repositoryUrl}/issues/${number}/labels/${encodeURIComponent(label)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async closeAsNotPlanned(number) {
+      await request(`${repositoryUrl}/issues/${number}`, {
+        method: 'PATCH',
+        body: { state: 'closed', state_reason: 'not_planned' },
+      });
     },
   };
 }
