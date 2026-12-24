@@ -1,10 +1,25 @@
 import { z } from 'zod';
 
-export type PullRequest = { title: string; body: string; fromFork: boolean };
+export type PullRequest = {
+  title: string;
+  body: string;
+  author: string;
+  isOpen: boolean;
+  fromFork: boolean;
+};
 export type Issue = { number: number; title: string; body: string };
+export type IssueStatus = {
+  isOpen: boolean;
+  /** The spec, if the issue is a sub-issue. */
+  parent: Issue | null;
+  openBlockers: { number: number; title: string }[];
+  /** Numbers of the open pull requests that close the issue. */
+  openPullRequests: number[];
+};
 export type Comment = { author: string; body: string };
 
 export type GitHub = {
+  getIssueStatus(number: number): Promise<IssueStatus>;
   getPullRequest(number: number): Promise<PullRequest>;
   getDiff(number: number): Promise<string>;
   /** Issues that the pull request closes. */
@@ -20,6 +35,9 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const pullRequestSchema = z.object({
   title: z.string(),
   body: z.string().nullable(),
+  state: z.enum(['open', 'closed']),
+  // Null when the account has been deleted.
+  user: z.object({ login: z.string() }).nullable(),
   // Null when the fork has been deleted.
   head: z.object({ repo: z.object({ full_name: z.string() }).nullable() }),
 });
@@ -34,12 +52,48 @@ const commentsSchema = z.array(
 
 const createdCommentSchema = z.object({ id: z.number() });
 
+const issueSchema = z.object({ number: z.number(), title: z.string(), body: z.string() });
+
+const issueStatusSchema = z.object({
+  data: z.object({
+    repository: z.object({
+      issue: z.object({
+        state: z.string(),
+        parent: issueSchema.nullable(),
+        blockedBy: z.object({
+          nodes: z.array(z.object({ number: z.number(), title: z.string(), state: z.string() })),
+        }),
+        closedByPullRequestsReferences: z.object({
+          nodes: z.array(z.object({ number: z.number(), state: z.string() })),
+        }),
+      }),
+    }),
+  }),
+});
+
+const ISSUE_STATUS_QUERY = `
+  query ($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) {
+      issue(number: $number) {
+        state
+        parent { number title body }
+        blockedBy(first: 100) {
+          nodes { number title state }
+        }
+        closedByPullRequestsReferences(first: 100, includeClosedPrs: false) {
+          nodes { number state }
+        }
+      }
+    }
+  }
+`;
+
 const linkedIssuesSchema = z.object({
   data: z.object({
     repository: z.object({
       pullRequest: z.object({
         closingIssuesReferences: z.object({
-          nodes: z.array(z.object({ number: z.number(), title: z.string(), body: z.string() })),
+          nodes: z.array(issueSchema),
         }),
       }),
     }),
@@ -79,11 +133,39 @@ export function createGitHub({ repository, token, apiUrl, graphqlUrl }: Options)
     return response;
   }
 
+  async function query(text: string, number: number): Promise<unknown> {
+    const [owner, name] = repository.split('/');
+    const response = await request(graphqlUrl, {
+      method: 'POST',
+      body: { query: text, variables: { owner, name, number } },
+    });
+    return response.json();
+  }
+
   return {
+    async getIssueStatus(number) {
+      const { data } = issueStatusSchema.parse(await query(ISSUE_STATUS_QUERY, number));
+      const { state, parent, blockedBy, closedByPullRequestsReferences } = data.repository.issue;
+      return {
+        isOpen: state === 'OPEN',
+        parent,
+        openBlockers: blockedBy.nodes.filter((issue) => issue.state === 'OPEN'),
+        openPullRequests: closedByPullRequestsReferences.nodes
+          .filter((pullRequest) => pullRequest.state === 'OPEN')
+          .map((pullRequest) => pullRequest.number),
+      };
+    },
+
     async getPullRequest(number) {
       const response = await request(`${repositoryUrl}/pulls/${number}`);
-      const { title, body, head } = pullRequestSchema.parse(await response.json());
-      return { title, body: body ?? '', fromFork: head.repo?.full_name !== repository };
+      const { title, body, state, user, head } = pullRequestSchema.parse(await response.json());
+      return {
+        title,
+        body: body ?? '',
+        author: user?.login ?? '',
+        isOpen: state === 'open',
+        fromFork: head.repo?.full_name !== repository,
+      };
     },
 
     async getDiff(number) {
@@ -94,12 +176,7 @@ export function createGitHub({ repository, token, apiUrl, graphqlUrl }: Options)
     },
 
     async listLinkedIssues(number) {
-      const [owner, name] = repository.split('/');
-      const response = await request(graphqlUrl, {
-        method: 'POST',
-        body: { query: LINKED_ISSUES_QUERY, variables: { owner, name, number } },
-      });
-      const { data } = linkedIssuesSchema.parse(await response.json());
+      const { data } = linkedIssuesSchema.parse(await query(LINKED_ISSUES_QUERY, number));
       return data.repository.pullRequest.closingIssuesReferences.nodes;
     },
 

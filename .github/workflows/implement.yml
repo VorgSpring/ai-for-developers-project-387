@@ -1,0 +1,58 @@
+name: implement
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  # OpenCode exchanges this for the token of its app, which pushes and opens the pull request.
+  id-token: write
+
+jobs:
+  implement:
+    # The script checks the command again. This condition keeps other comments out of the queue below,
+    # where a new run replaces the waiting one.
+    if: >-
+      github.event.comment.user.login == github.repository_owner &&
+      startsWith(github.event.comment.body, '/implement')
+    # Shared with review.yml, so that a pull request is not reviewed while it is being changed.
+    concurrency:
+      group: agent-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # The script stops the agent after 45 minutes and reports it.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm install --global opencode-ai@1.19.6
+      - run: npm run db:up
+      - name: Refuse to push code that does not pass the checks
+        # Outside the checkout, because the agent switches branches in it.
+        run: |
+          install -D automation/hooks/pre-push "$RUNNER_TEMP/hooks/pre-push"
+          git config core.hooksPath "$RUNNER_TEMP/hooks"
+      - id: implement
+        run: node automation/src/run-implement.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+      - name: Show the checks that ran before the push
+        if: always()
+        run: cat "$RUNNER_TEMP/checks.log" || true
+      - name: Report a failure that the script did not report
+        if: failure() && steps.implement.outputs.result == ''
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" --silent -f body="Реализация не удалась: произошла ошибка, подробности в журнале запуска. [Запуск]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}

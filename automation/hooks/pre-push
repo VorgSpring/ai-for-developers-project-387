@@ -1,0 +1,13 @@
+#!/bin/sh
+# Installed by .github/workflows/implement.yml. OpenCode pushes on its own when the model finishes,
+# so this is what guarantees that a pull request has passed the checks.
+# OpenCode posts stderr as a comment, so the output of the checks goes to a file.
+log="$RUNNER_TEMP/checks.log"
+: >"$log"
+
+for script in lint format:check typecheck test; do
+  if ! npm run "$script" >>"$log" 2>&1; then
+    echo "Проверка \`npm run $script\` не прошла, изменения не отправлены." >&2
+    exit 1
+  fi
+done
