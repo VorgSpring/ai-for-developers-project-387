@@ -1,10 +1,11 @@
 # AGENTS.md
 
-Hexlet study project "Календарь звонков" (call booking). Guests book free slots on `/book`; the owner signs in on `/events` to see and cancel upcoming bookings. UI text and README are in Russian; code and comments are in English. The code was copied from `VorgSpring/ai-for-developers-project-386`; the original spec is issue #1 there.
+Hexlet study project "Календарь звонков" (call booking). Guests book free slots on `/book`; the owner signs in on `/events` to see and cancel upcoming bookings. UI text, README, issues and pull requests are in Russian; code, comments, commits and ADRs are in English. The code was copied from `VorgSpring/ai-for-developers-project-386`; the original spec is issue #1 there.
 
 ## Hard constraints
 
 - Never edit, rename or delete `.github/workflows/hexlet-check.yml`. Our own CI is `.github/workflows/ci.yml`.
+- Never push to `main`: work in a branch and open a pull request. The `main` ruleset on GitHub enforces this for everyone, the maintainer included, and blocks merging until the `check` and `e2e` jobs of `ci.yml` pass. When renaming either job, update the ruleset too, or no pull request can be merged. No approvals are required.
 - Keep the README title, the `hexlet-check` badge and the Hexlet sections.
 - npm scripts must work on Windows and Linux: no `VAR=value cmd`, `rm -rf`, etc.
 - Keep TypeScript on 6.0.x until `typescript-eslint` supports 7. Don't use `--force` or `--legacy-peer-deps`.
