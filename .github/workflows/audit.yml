@@ -18,7 +18,8 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The script stops the model after 15 minutes and reports it.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,6 +29,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci --workspace automation
+      # Without OpenCode the audit still reports the vulnerabilities, and then fails.
+      - run: npm install --global opencode-ai@1.19.6
+        continue-on-error: true
       - run: node automation/src/run-audit.ts
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}

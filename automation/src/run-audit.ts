@@ -1,8 +1,10 @@
-import { exec } from 'node:child_process';
+import { exec, execFile } from 'node:child_process';
 import { appendFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { audit } from './audit.ts';
 import { createGitHub } from './github.ts';
+import { createOpenCode } from './model.ts';
 
 const NPM_TIMEOUT_MS = 120_000;
 
@@ -16,6 +18,8 @@ const env = z
     GITHUB_STEP_SUMMARY: z.string(),
     GITHUB_TOKEN: z.string().min(1),
     GITHUB_WORKSPACE: z.string(),
+    // Can be empty: without the key only the check for vulnerabilities works.
+    OPENCODE_API_KEY: z.string(),
   })
   .parse(process.env);
 
@@ -29,13 +33,27 @@ const result = await audit({
     graphqlUrl: env.GITHUB_GRAPHQL_URL,
   }),
   getNpmReport: () => runNpmAudit(env.GITHUB_WORKSPACE),
+  askModel: createOpenCode({
+    model: 'opencode/minimax-m3',
+    variant: 'thinking',
+    apiKey: env.OPENCODE_API_KEY,
+    directory: env.GITHUB_WORKSPACE,
+  }),
+  listFiles: () => listFiles(env.GITHUB_WORKSPACE),
   writeReport: (report) => appendFile(env.GITHUB_STEP_SUMMARY, `${report}\n`),
   repositoryUrl,
   runUrl: `${repositoryUrl}/actions/runs/${env.GITHUB_RUN_ID}`,
 });
 
 console.log(`Audit: ${result}`);
-process.exitCode = result === 'failed' ? 1 : 0;
+// Exit explicitly: processes left by a killed OpenCode would keep this one running.
+process.exit(result === 'failed' ? 1 : 0);
+
+async function listFiles(directory: string): Promise<string[]> {
+  // With -z git does not quote special characters.
+  const { stdout } = await promisify(execFile)('git', ['ls-files', '-z'], { cwd: directory });
+  return stdout.split('\0').filter(Boolean);
+}
 
 function runNpmAudit(directory: string): Promise<unknown> {
   return new Promise((resolve, reject) => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { audit } from '../src/audit.ts';
 import type { IssueTracker } from '../src/github.ts';
+import type { AskModel } from '../src/model.ts';
 
 const REPOSITORY_URL = 'https://github.com/owner/repo';
 const RUN_URL = `${REPOSITORY_URL}/actions/runs/1`;
@@ -59,6 +60,26 @@ const npmReport = {
   },
 };
 
+const noVulnerabilities = { auditReportVersion: 2, vulnerabilities: {} };
+
+const APP = 'backend/src/app.ts';
+const README = 'README.md';
+
+const bug = {
+  type: 'logic-error',
+  file: APP,
+  line: 12,
+  title: 'Cancelled bookings stay visible',
+  message: 'The filter is inverted.',
+};
+const outdatedDoc = {
+  type: 'docs-wrong-command',
+  file: README,
+  line: null,
+  title: 'The start command does not exist',
+  message: 'There is no such script in package.json.',
+};
+
 type FakeIssue = {
   title: string;
   body: string;
@@ -71,6 +92,7 @@ type FakeIssue = {
 let issues: Map<number, FakeIssue>;
 let github: Pick<IssueTracker, 'listIssuesBy' | 'createIssue'>;
 let getNpmReport: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
+let askModel: ReturnType<typeof vi.fn<AskModel>>;
 let report: string;
 
 function getIssue(number: number): FakeIssue {
@@ -104,17 +126,26 @@ beforeEach(() => {
     },
   };
   getNpmReport = vi.fn(async () => npmReport);
+  askModel = vi.fn<AskModel>();
+  modelFinds();
 });
 
-const run = () =>
+function modelFinds(...findings: unknown[]) {
+  askModel.mockResolvedValue(JSON.stringify({ findings }));
+}
+
+const run = (timeoutMs?: number) =>
   audit({
     github,
     getNpmReport,
+    askModel,
+    listFiles: async () => [APP, README, 'backend/src/slots.ts'],
     writeReport: async (text) => {
       report = text;
     },
     repositoryUrl: REPOSITORY_URL,
     runUrl: RUN_URL,
+    timeoutMs,
   });
 
 /** The part of the report about one finding. */
@@ -137,14 +168,14 @@ describe('audit', () => {
     expect(issue.body).toContain('@hey-api/openapi-ts@0.90.10');
     expect(issue.body).toContain(RUN_URL);
 
-    expect(report).toContain('Найдено уязвимостей: 4');
+    expect(report).toContain('Уязвимостей найдено: 4');
     expect(inReport(SPAWN)).toContain(`новый issue [#1](${REPOSITORY_URL}/issues/1)`);
     expect(inReport(ESBUILD)).toContain('средняя');
     expect(inReport(ESBUILD)).toContain('лимит');
   });
 
   it('reports that there are no vulnerabilities', async () => {
-    getNpmReport.mockResolvedValue({ auditReportVersion: 2, vulnerabilities: {} });
+    getNpmReport.mockResolvedValue(noVulnerabilities);
     expect(await run()).toBe('finished');
     expect(issues.size).toBe(0);
     expect(report).toContain('Уязвимостей не найдено');
@@ -216,7 +247,7 @@ describe('audit', () => {
     getNpmReport.mockImplementation(npm);
     expect(await run()).toBe('failed');
     expect(issues.size).toBe(0);
-    expect(report).toContain('Аудит не удался');
+    expect(report).toContain('Проверка не удалась');
     expect(report).not.toContain('Уязвимостей не найдено');
     expect(report).not.toContain('secret details');
     expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain('secret details');
@@ -240,5 +271,130 @@ describe('audit', () => {
     expect(inReport(SPAWN)).toContain('не удалось создать');
     expect(issues.size).toBe(2);
     expect(inReport(ESBUILD)).toContain('лимит');
+  });
+
+  it('reports problems in the code and in the docs next to the vulnerabilities', async () => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(outdatedDoc, bug);
+    expect(await run()).toBe('finished');
+
+    const [, vulnerabilities, code, docs] = report.split(/^### /m);
+    expect(vulnerabilities).toContain('Уязвимостей не найдено');
+    expect(code).toContain(bug.message);
+    expect(code).toContain(`${APP}:12`);
+    expect(code).toContain(`новый issue [#1](${REPOSITORY_URL}/issues/1)`);
+    expect(docs).toContain(outdatedDoc.message);
+    expect(docs).toContain('новый issue [#2]');
+
+    expect(issues.size).toBe(2);
+    const issue = getIssue(1);
+    expect(issue.labels).toEqual(['needs-triage']);
+    expect(issue.title).toContain(bug.title);
+    expect(issue.body).toContain(bug.message);
+    expect(issue.body).toContain(`${APP}:12`);
+    expect(issue.body).toContain(RUN_URL);
+  });
+
+  it('tells the model which types of problems it can report', async () => {
+    await run();
+    const prompt = askModel.mock.calls[0]?.[0];
+    expect(prompt).toContain(`\`${bug.type}\` (code)`);
+    expect(prompt).toContain(`\`${outdatedDoc.type}\` (docs)`);
+  });
+
+  it('recognizes a problem by its type and file, however it is worded', async () => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(bug);
+    await run();
+    const reworded = { ...bug, line: 90, title: 'Wrong filter', message: 'Inverted condition.' };
+    modelFinds({ ...reworded, file: `./${APP}` });
+    await run();
+    expect(issues.size).toBe(1);
+    expect(report).toContain('уже открыт issue [#1]');
+
+    Object.assign(getIssue(1), { isOpen: false, labels: ['wontfix'] });
+    await run();
+    expect(issues.size).toBe(1);
+
+    getIssue(1).labels = [];
+    await run();
+    expect(issues.size).toBe(2);
+    expect(getIssue(2).body).toContain('#1');
+  });
+
+  it('treats another type or another file as another problem', async () => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(bug, { ...bug, type: 'injection' }, { ...bug, file: 'backend/src/slots.ts' });
+    await run();
+    expect(issues.size).toBe(3);
+  });
+
+  it('joins problems of one type in one file into one finding', async () => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(bug, { ...bug, line: 40, message: 'The limit is off by one.' });
+    await run();
+    expect(issues.size).toBe(1);
+    expect(getIssue(1).body).toContain(bug.message);
+    expect(getIssue(1).body).toContain('The limit is off by one.');
+    expect(getIssue(1).body).toContain(`${APP}:40`);
+  });
+
+  it.each([
+    ['an unknown type', { ...bug, type: 'bad-style' }],
+    ['a file that does not exist', { ...bug, file: 'backend/src/missing.ts' }],
+    ['a directory', { ...bug, file: 'backend/src' }],
+    ['a file outside the repository', { ...bug, file: `../${APP}` }],
+    ['no description', { type: bug.type, file: APP }],
+  ])('discards a finding with %s and keeps the others', async (_name, invalid) => {
+    getNpmReport.mockResolvedValue(noVulnerabilities);
+    modelFinds(invalid, outdatedDoc);
+    expect(await run()).toBe('finished');
+    expect([...issues.values()].map(({ title }) => title)).toEqual([
+      expect.stringContaining(outdatedDoc.title),
+    ]);
+    expect(report).toContain('Отброшено находок модели: 1');
+  });
+
+  it('shares the limit of three issues between all kinds of findings', async () => {
+    const [name, vulnerability] = Object.entries(npmReport.vulnerabilities)[3]!;
+    getNpmReport.mockResolvedValue({ vulnerabilities: { [name]: vulnerability } });
+    modelFinds(outdatedDoc, bug, { ...bug, type: 'injection' });
+    await run();
+    expect(issues.size).toBe(3);
+    expect(getIssue(1).title).toContain(SPAWN);
+    expect(report.split('### Документация')[1]).toContain('лимит 3');
+  });
+
+  it.each<[string, AskModel, string]>([
+    ['the model fails', () => Promise.reject(new Error('secret details')), 'подробности в журнале'],
+    ['the answer is not JSON', async () => 'Всё хорошо', 'не соответствует схеме'],
+    ['the answer has no findings', async () => '{"summary":"ok"}', 'не соответствует схеме'],
+  ])('still reports the vulnerabilities when %s', async (_name, model, reason) => {
+    askModel.mockImplementation(model);
+    expect(await run()).toBe('failed');
+    expect(inReport(SPAWN)).toContain('новый issue [#1]');
+    expect(report.split('### Код')[1]).toContain(reason);
+    expect(report.split('### Документация')[1]).toContain(reason);
+    expect(report).not.toContain('Проблем не найдено');
+    expect(report).not.toContain('secret details');
+  });
+
+  it('stops the model at the time limit and still reports the vulnerabilities', async () => {
+    askModel.mockImplementation(
+      (_prompt, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    expect(await run(10)).toBe('failed');
+    expect(inReport(SPAWN)).toContain('новый issue [#1]');
+    expect(report).toContain('превышен предел 15 минут');
+  });
+
+  it('still reports problems in the code when npm fails', async () => {
+    getNpmReport.mockRejectedValue(new Error('npm'));
+    modelFinds(bug);
+    expect(await run()).toBe('failed');
+    expect(report.split('### Код')[1]).toContain('новый issue [#1]');
   });
 });
