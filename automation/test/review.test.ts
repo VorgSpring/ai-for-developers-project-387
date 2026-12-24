@@ -28,6 +28,14 @@ const answer = {
   ],
 };
 
+const pullRequest = {
+  title: 'Add a check',
+  body: 'Closes #3',
+  author: 'owner',
+  isOpen: true,
+  fromFork: false,
+};
+
 let comments: Comment[];
 let github: GitHub;
 let askModel: ReturnType<typeof vi.fn<AskModel>>;
@@ -36,7 +44,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   comments = [];
   github = {
-    getPullRequest: async () => ({ title: 'Add a check', body: 'Closes #3', fromFork: false }),
+    getIssueStatus: () => Promise.reject(new Error('Not used by the review')),
+    getPullRequest: async () => pullRequest,
     getDiff: async () =>
       'diff --git a/package-lock.json b/package-lock.json\n+locked\ndiff --git a/a.ts b/a.ts\n+added\n',
     listLinkedIssues: async () => [{ number: 3, title: 'Check', body: 'Acceptance criteria' }],
@@ -125,7 +134,7 @@ describe('review', () => {
   });
 
   it('does not review forks', async () => {
-    github.getPullRequest = async () => ({ title: '', body: '', fromFork: true });
+    github.getPullRequest = async () => ({ ...pullRequest, fromFork: true });
     expect(await run(command('/review'))).toBe('rejected');
     expect(askModel).not.toHaveBeenCalled();
     expect(comments[0]?.body).toContain('из форков');

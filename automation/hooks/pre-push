@@ -1,0 +1,16 @@
+#!/bin/sh
+# Installed by .github/workflows/implement.yml. OpenCode pushes on its own when the model finishes,
+# so the checks run here even if the model skipped them. This is not a security boundary: the model
+# has a shell and could bypass the hook. The ruleset of `main` still requires green CI.
+# OpenCode posts stderr as a comment, so the output of the checks goes to a file.
+log="$RUNNER_TEMP/checks.log"
+: >"$log"
+
+# The workflow installed the dependencies of `main`, and the branch can have others.
+for command in ci "run lint" "run format:check" "run typecheck" test; do
+  # shellcheck disable=SC2086
+  if ! npm $command >>"$log" 2>&1; then
+    echo "Команда \`npm $command\` завершилась с ошибкой, изменения не отправлены." >&2
+    exit 1
+  fi
+done

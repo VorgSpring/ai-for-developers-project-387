@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { isMaintainerCommand } from './command.ts';
+import { commentEventSchema, isMaintainerCommand } from './command.ts';
 import type { Comment, GitHub, Issue, PullRequest } from './github.ts';
 import { InvalidAnswerError, parseAnswer, type AskModel } from './model.ts';
 
@@ -11,11 +11,7 @@ const BOT = 'github-actions[bot]';
 const RUN_MARKER = '<!-- agent-review-run -->';
 
 const eventSchema = z.union([
-  z.object({
-    comment: z.object({ body: z.string(), user: z.object({ login: z.string() }) }),
-    issue: z.object({ number: z.number(), pull_request: z.object({}).optional() }),
-    repository: z.object({ owner: z.object({ login: z.string() }) }),
-  }),
+  commentEventSchema,
   z.object({
     action: z.literal('opened'),
     pull_request: z.object({ number: z.number() }),
