@@ -105,6 +105,7 @@ describe('upcoming bookings', () => {
 
     const [first, second, ...rest] = await findBookings();
     expect(rest).toEqual([]);
+    expect(screen.getByText('Предстоящих событий: 2')).toBeVisible();
     expect(first).toHaveTextContent('Анна Петрова');
     expect(first).toHaveTextContent('anna@example.com');
     expect(first).toHaveTextContent('Обсудить проект');
@@ -132,6 +133,7 @@ describe('upcoming bookings', () => {
     renderApp(createServer({ signedIn: true }).fetchMock, '/events');
 
     expect(await screen.findByText('Предстоящих событий нет')).toBeVisible();
+    expect(screen.queryByText(/^Предстоящих событий:/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -214,6 +216,7 @@ describe('cancellation', () => {
   it('asks for confirmation and removes the cancelled booking', async () => {
     const { cancelled } = await openDialog();
 
+    expect(screen.getByText('Предстоящих событий: 2')).toBeVisible();
     expect(await findDialog()).toHaveTextContent('Анна Петрова');
     expect(await findDialog()).toHaveTextContent('суббота, 28 марта, 09:00 - 09:30');
     expect(cancelled).toEqual([]);
@@ -223,6 +226,7 @@ describe('cancellation', () => {
     expect(cancelled).toEqual(['anna']);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await findBookings()).toHaveLength(1);
+    expect(screen.getByText('Предстоящих событий: 1')).toBeVisible();
   });
 
   it('keeps the booking when the owner changes their mind', async () => {
@@ -237,9 +241,11 @@ describe('cancellation', () => {
 
   it('shows the empty state after the last booking is cancelled', async () => {
     await openDialog({ bookings: [anna] });
+    expect(screen.getByText('Предстоящих событий: 1')).toBeVisible();
     await confirm();
 
     expect(await screen.findByText('Предстоящих событий нет')).toBeVisible();
+    expect(screen.queryByText(/^Предстоящих событий:/)).not.toBeInTheDocument();
   });
 
   it.each<[string, Respond]>([

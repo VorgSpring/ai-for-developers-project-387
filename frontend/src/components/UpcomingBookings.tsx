@@ -48,17 +48,20 @@ export function UpcomingBookings() {
       )}
       {data?.bookings.length === 0 && <Text>Предстоящих событий нет</Text>}
       {data && data.bookings.length > 0 && (
-        <Stack component="ul" className={classes.list}>
-          {data.bookings.map((booking) => (
-            <UpcomingBookingCard
-              key={booking.id}
-              booking={booking}
-              durationMinutes={data.slotDurationMinutes}
-              timeZone={data.ownerTimeZone}
-              onNotUpcoming={() => setIsNotUpcomingNoticeShown(true)}
-            />
-          ))}
-        </Stack>
+        <>
+          <Text>Предстоящих событий: {data.bookings.length}</Text>
+          <Stack component="ul" className={classes.list}>
+            {data.bookings.map((booking) => (
+              <UpcomingBookingCard
+                key={booking.id}
+                booking={booking}
+                durationMinutes={data.slotDurationMinutes}
+                timeZone={data.ownerTimeZone}
+                onNotUpcoming={() => setIsNotUpcomingNoticeShown(true)}
+              />
+            ))}
+          </Stack>
+        </>
       )}
     </>
   );
