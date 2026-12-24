@@ -50,10 +50,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           PULL_REQUEST_DIR: pull-request
-      - name: Report a failure before the review started
-        if: failure() && steps.review.outcome == 'skipped'
+      - name: Report a failure that the script did not report
+        if: failure() && steps.review.outputs.result == ''
         run: |
           gh api "repos/$GITHUB_REPOSITORY/issues/$PULL_REQUEST/comments" --silent -f body="<!-- agent-review-run -->
-          Ревью не удалось: ошибка при подготовке. [Запуск]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          Ревью не удалось: произошла ошибка, подробности в журнале запуска. [Запуск]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
         env:
           GH_TOKEN: ${{ github.token }}

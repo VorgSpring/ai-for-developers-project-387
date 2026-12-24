@@ -4,6 +4,7 @@ import { createOpenCode } from '../src/model.ts';
 
 const askModel = createOpenCode({
   model: 'provider/model',
+  variant: 'thinking',
   apiKey: 'key',
   directory: '.',
   command: [process.execPath, fileURLToPath(new URL('./fake-opencode.js', import.meta.url))],
@@ -20,6 +21,10 @@ describe('createOpenCode', () => {
     expect(prompt).toBe('Привет');
     expect(env).toMatchObject({ OPENCODE_API_KEY: 'key', OPENCODE_DISABLE_PROJECT_CONFIG: '1' });
     expect(env).not.toHaveProperty('GITHUB_TOKEN');
+  });
+
+  it('fails when the model stops without an answer', async () => {
+    await expect(askModel('silent', AbortSignal.timeout(10_000))).rejects.toThrow('No answer');
   });
 
   it('fails when OpenCode fails', async () => {

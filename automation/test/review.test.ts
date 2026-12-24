@@ -74,6 +74,16 @@ describe('review', () => {
     expect(comments[0]?.body).toContain('Замечаний нет.');
   });
 
+  it('takes the last JSON block and tolerates a typo in a label', async () => {
+    const finding = { ...answer.findings[0], axis: 'standspans', message: 'Блок ```json лишний.' };
+    const final = JSON.stringify({ ...answer, findings: [finding] });
+    askModel.mockResolvedValue(
+      `Draft {1}:\n\`\`\`json\n{}\n\`\`\`\nFinal:\n\`\`\`json\n${final}\n\`\`\``,
+    );
+    expect(await run(opened)).toBe('reviewed');
+    expect(comments[0]?.body).toContain('1. Важно · `backend/src/app.ts:12`');
+  });
+
   it('repeats the review on /review from the maintainer', async () => {
     await run(opened);
     expect(await run(command('/review\nпосле исправлений'))).toBe('reviewed');

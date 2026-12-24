@@ -7,7 +7,7 @@ import { InvalidAnswerError, parseAnswer, type AskModel } from './model.ts';
 const MAX_RUNS = 3;
 const TIMEOUT_MINUTES = 15;
 const BOT = 'github-actions[bot]';
-// Also used in .github/workflows/review.yml for runs that fail before this script starts.
+// Also used in .github/workflows/review.yml for failures that this script does not report.
 const RUN_MARKER = '<!-- agent-review-run -->';
 
 const eventSchema = z.union([
@@ -28,8 +28,9 @@ const answerSchema = z.object({
   findings: z
     .array(
       z.object({
-        severity: z.enum(['high', 'medium', 'low']),
-        axis: z.enum(['spec', 'standards']),
+        // Only labels: a typo in them must not discard the whole review.
+        severity: z.enum(['high', 'medium', 'low']).nullable().catch(null),
+        axis: z.enum(['spec', 'standards']).nullable().catch(null),
         file: z.string().min(1).max(300),
         line: z.number().int().positive().nullable(),
         message: z.string().min(1).max(1500),
@@ -149,8 +150,10 @@ function withoutLockfile(diff: string): string {
 function formatReview({ summary, findings }: Answer, run: string, runLink: string): string {
   const items = findings.map(({ severity, axis, file, line, message }, index) => {
     const location = line === null ? file : `${file}:${line}`;
+    const labels = [severity && SEVERITY_LABELS[severity], axis && AXIS_LABELS[axis]];
+    const title = [...labels.filter(Boolean), `\`${location}\``].join(' · ');
     const text = message.replaceAll('\n', '\n   ');
-    return `${index + 1}. **${SEVERITY_LABELS[severity]}** (${AXIS_LABELS[axis]}), \`${location}\`\n\n   ${text}`;
+    return `${index + 1}. ${title}\n\n   ${text}`;
   });
   return [
     `${RUN_MARKER}\n## Ревью ${run}`,

@@ -24,6 +24,7 @@ const textEventSchema = z.object({
 
 type Options = {
   model: string;
+  variant: string;
   apiKey: string;
   /** The code the model can read. */
   directory: string;
@@ -32,6 +33,7 @@ type Options = {
 
 export function createOpenCode({
   model,
+  variant,
   apiKey,
   directory,
   command: [file, ...args] = ['opencode'],
@@ -40,7 +42,19 @@ export function createOpenCode({
     new Promise((resolve, reject) => {
       const child = spawn(
         file,
-        [...args, 'run', '--dir', directory, '--model', model, '--title', 'agent', '--format=json'],
+        [
+          ...args,
+          'run',
+          '--dir',
+          directory,
+          '--model',
+          model,
+          '--variant',
+          variant,
+          '--title',
+          'agent',
+          '--format=json',
+        ],
         {
           // Not the whole environment: it contains the GitHub token.
           env: {
@@ -48,6 +62,8 @@ export function createOpenCode({
             HOME: process.env.HOME,
             OPENCODE_API_KEY: apiKey,
             OPENCODE_CONFIG_CONTENT: JSON.stringify(CONFIG),
+            // The default of 32000 can run out while the model is still reasoning.
+            OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX: '100000',
             // Otherwise OpenCode runs plugins from the code under review.
             OPENCODE_DISABLE_PROJECT_CONFIG: '1',
           },
@@ -63,10 +79,11 @@ export function createOpenCode({
       });
       child.on('error', reject);
       child.on('close', (code) => {
-        if (code === 0) {
-          resolve(lastText(output));
+        const answer = lastText(output);
+        if (code === 0 && answer) {
+          resolve(answer);
         } else {
-          reject(new Error(`OpenCode exited with code ${code}:\n${output.slice(-2000)}`));
+          reject(new Error(`No answer from OpenCode, exit code ${code}:\n${output.slice(-2000)}`));
         }
       });
       // The exit code already reports a process that stopped before reading the prompt.
@@ -83,14 +100,16 @@ function lastText(output: string): string {
     .filter((line) => line.startsWith('{'))
     .map((line) => textEventSchema.safeParse(JSON.parse(line)))
     .flatMap(({ data }) => (data ? [data.part.text] : []));
-  return texts.at(-1) ?? '';
+  return texts.at(-1)?.trim() ?? '';
 }
 
-/** Accepts a JSON object with or without text or a code fence around it. */
+/** Accepts a JSON object on its own or in the last code block of a longer text. */
 export function parseAnswer<T>(schema: z.ZodType<T>, answer: string): T {
+  // A line break inside a JSON string is escaped, so this cannot match a value.
+  const block = answer.slice(Math.max(answer.lastIndexOf('\n```json'), 0));
   let json: unknown;
   try {
-    json = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
+    json = JSON.parse(block.slice(block.indexOf('{'), block.lastIndexOf('}') + 1));
   } catch {
     throw new InvalidAnswerError(`The answer is not JSON:\n${answer}`);
   }

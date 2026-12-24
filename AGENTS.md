@@ -30,7 +30,7 @@ Run everything from the root (npm workspaces, single lockfile).
 - Node runs backend and automation sources and `e2e/run.ts` directly through type stripping: relative imports there need the `.ts` extension (`shared/src` uses `.js`), and enums, namespaces and parameter properties are not allowed.
 - `automation/` holds the logic of the GitHub agents (ADR 0003): it is not part of the app or the production image. Workflows only start the scripts and set permissions. Each agent has an entry function that takes GitHub and the model as arguments (`review` in `automation/src/review.ts`), and tests replace both. Agent instructions are in `automation/prompts/`.
 - The model gets no GitHub token and can only read files. Its answer is checked against a Zod schema, and the script writes to GitHub. Keep `OPENCODE_DISABLE_PROJECT_CONFIG` in `automation/src/model.ts`: without it OpenCode runs plugins from the pull request under review.
-- The review (`.github/workflows/review.yml`) runs when a pull request is opened and on `/review` from the repository owner, at most three times per pull request. Runs are counted by a hidden marker in the comments, which is repeated in the workflow.
+- The review (`.github/workflows/review.yml`) runs when a pull request is opened and on `/review` from the repository owner, at most three times per pull request. It is advisory: don't add it to the required checks. Runs are counted by a hidden marker in the comments, which is repeated in the workflow.
 - When adding a workspace, also add its `package.json` to the `manifests` stage in `Dockerfile`, and its output to the `runtime` stage if needed there.
 
 ## Database
